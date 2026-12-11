@@ -8,7 +8,7 @@
           </h5>
           <i class="bi-x close-modal" data-bs-dismiss="modal" @click="reset"></i>
         </div>
-        <div class="modal-body">
+        <div class="modal-body" @paste="onPaste">
           <div class="le-kind-row">
             <button
               v-for="k in kinds"
@@ -43,6 +43,22 @@
             <textarea v-model="draft.text" rows="3" ref="textInput"
               :placeholder="placeholderFor(draft.kind)"></textarea>
           </div>
+          <div class="le-field">
+            <label>{{ $t('phased.imagesLabel') || 'Images (optional)' }}</label>
+            <div class="le-images">
+              <div v-for="(src, i) in draft.images" :key="i" class="le-thumb">
+                <img :src="src" alt="" />
+                <button type="button" class="le-thumb-del" :title="$t('phased.removeImage') || 'Remove image'"
+                  @click="removeImage(i)"><i class="bi-x"></i></button>
+              </div>
+              <button v-if="draft.images.length < maxImages" type="button" class="le-thumb le-thumb-add"
+                :title="$t('phased.addImage') || 'Add image'" @click="$refs.fileInput.click()">
+                <i class="bi-image"></i>
+              </button>
+            </div>
+            <input ref="fileInput" type="file" accept="image/*" multiple class="le-file-input" @change="onPickFiles" />
+            <small class="le-hint">{{ $t('phased.imagesHint') || 'Paste with Ctrl+V or pick files. Scaled down to 1200 px.' }}</small>
+          </div>
           <div v-if="error" class="le-error">{{ error }}</div>
         </div>
         <div class="modal-footer">
@@ -65,6 +81,7 @@ import { Modal } from "bootstrap";
 import moment from "moment";
 import logEntryRepository from "../repositories/logEntryRepository";
 import phasedProjectHelper from "../helpers/phasedProjectHelper";
+import imageHelper from "../helpers/imageHelper";
 
 export default {
   name: "addLogEntryModal",
@@ -78,6 +95,7 @@ export default {
   },
   computed: {
     isNew() { return !this.target; },
+    maxImages() { return imageHelper.MAX_IMAGES_PER_ENTRY; },
     kinds() {
       return [
         { value: "note", label: this.$t("phased.kindNote") || "Note" },
@@ -107,6 +125,7 @@ export default {
         text: "",
         phaseId: null,
         blockEndDate: "",
+        images: [],
       };
     },
     onShow() {
@@ -122,6 +141,7 @@ export default {
           text: this.target.text || "",
           phaseId: this.target.phaseId || null,
           blockEndDate: this.target.blockEndDate || "",
+          images: imageHelper.sanitizeImages(this.target.images),
         };
       } else {
         this.draft = this.blankDraft();
@@ -141,6 +161,45 @@ export default {
         case "note":
         default: return this.$t("phased.phNote") || "What happened?";
       }
+    },
+    // Images: pasted from the clipboard or picked from disk. Each one is
+    // scaled down and recompressed before it joins the draft.
+    onPaste(event) {
+      let items = (event.clipboardData && event.clipboardData.items) || [];
+      let files = [];
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].kind === "file" && /^image\//.test(items[i].type)) {
+          let f = items[i].getAsFile();
+          if (f) files.push(f);
+        }
+      }
+      if (!files.length) return; // plain text paste: let the textarea handle it
+      event.preventDefault();
+      this.addImageFiles(files);
+    },
+    onPickFiles(event) {
+      let files = Array.from(event.target.files || []);
+      event.target.value = "";
+      this.addImageFiles(files);
+    },
+    async addImageFiles(files) {
+      this.error = "";
+      for (let file of files) {
+        if (this.draft.images.length >= imageHelper.MAX_IMAGES_PER_ENTRY) {
+          this.error = this.$t("phased.errImageTooMany") || "At most 6 images per entry";
+          return;
+        }
+        try {
+          this.draft.images.push(await imageHelper.compressImageFile(file));
+        } catch (e) {
+          this.error = e && e.message === "too-large"
+            ? (this.$t("phased.errImageTooLarge") || "That image is too large even after compressing")
+            : (this.$t("phased.errImageNotImage") || "That file is not an image");
+        }
+      }
+    },
+    removeImage(index) {
+      this.draft.images.splice(index, 1);
     },
     reset() {
       this.target = null;
@@ -171,6 +230,7 @@ export default {
         text: this.draft.text.trim(),
         phaseId: this.draft.phaseId || null,
         blockEndDate: this.draft.kind === "block" ? (this.draft.blockEndDate || null) : null,
+        images: this.draft.images.slice(),
       };
       if (this.target) {
         this.$store.commit("updateLogEntry", {
@@ -283,4 +343,49 @@ export default {
 .le-remove {
   margin-right: auto;
 }
+.le-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.le-thumb {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid #d0d5da;
+  .dark-theme & { border-color: #30363d; }
+  img { width: 100%; height: 100%; object-fit: cover; display: block; }
+}
+.le-thumb-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border-style: dashed;
+  color: #8a8d90;
+  font-size: 1.3rem;
+  cursor: pointer;
+  &:hover { color: var(--accent-color, #5e6ef2); border-color: var(--accent-color, #5e6ef2); }
+}
+.le-thumb-del {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 0.8rem;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.le-file-input { display: none; }
 </style>

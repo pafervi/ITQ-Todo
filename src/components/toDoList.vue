@@ -169,6 +169,8 @@ import autoTagHelper from "../helpers/autoTagHelper";
 import phaseTimeline from "./phased/phaseTimeline.vue";
 import phaseFeed from "./phased/phaseFeed.vue";
 import phasedProjectHelper from "../helpers/phasedProjectHelper";
+import customToDoListIdsRepository from "../repositories/customToDoListIdsRepository";
+import logEntryRepository from "../repositories/logEntryRepository";
 import themesHelper from "../helpers/themesHelper";
 import { Modal } from "bootstrap";
 
@@ -447,8 +449,6 @@ export default {
       let toIndex = this.cTodoListIndex;
       if (isNaN(fromIndex) || fromIndex === toIndex) return;
       this.$store.commit("reorderCustomTodoLists", { from: fromIndex, to: toIndex });
-      let customToDoListIdsRepository =
-        require("../repositories/customToDoListIdsRepository").default;
       customToDoListIdsRepository.update(this.$store.getters.cTodoListIds);
     },
     // Phased project view switching, driven from listHeader.
@@ -520,7 +520,6 @@ export default {
       let ok = window.confirm(this.$t("phased.confirmRemoveEntry") || "Remove this log entry?");
       if (!ok) return;
       this.$store.commit("removeLogEntry", { projectId: this.id, entryId: entry.id });
-      let logEntryRepository = require("../repositories/logEntryRepository").default;
       logEntryRepository.update(this.id, this.$store.getters.logEntries[this.id] || []);
     },
   },

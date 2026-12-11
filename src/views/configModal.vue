@@ -432,6 +432,26 @@
                           {{ $t("settings.backupNowBtn") }}
                         </button>
                       </div>
+
+                      <div class="horizontal-divider mb-3"></div>
+
+                      <div class="form-check form-switch d-flex px-1 mb-3 justify-content-between align-items-center">
+                        <label class="form-check-label flex-fill" for="inboxEnabledSetting">{{ $t("settings.inboxEnabled")
+                        }}</label>
+                        <input class="form-check-input" type="checkbox" id="inboxEnabledSetting"
+                          v-model="configData.inboxEnabled"
+                          @change="changeConfig('inboxEnabled', configData.inboxEnabled)" />
+                      </div>
+
+                      <div class="d-flex flex-column px-1 mb-3">
+                        <label for="inboxFolderPathSetting" class="form-check-label mb-1">{{ $t("settings.inboxFolderPath")
+                        }}</label>
+                        <input type="text" id="inboxFolderPathSetting" class="form-control form-control-sm"
+                          v-model="configData.inboxFolderPath"
+                          @change="changeConfig('inboxFolderPath', configData.inboxFolderPath)"
+                          placeholder="C:\Users\...\OneDrive\LatticeTodoInbox" />
+                        <small class="electron-only-hint mt-1">{{ $t("settings.inboxHint") }}</small>
+                      </div>
                     </div>
                   </div>
                   <input type="file" id="file-selector" class="d-none" accept=".wtdb" ref="loadData"

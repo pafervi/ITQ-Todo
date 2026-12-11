@@ -273,6 +273,7 @@ import projectCrystalModal from "./views/projectCrystalModal.vue";
 import fridayRitualModal from "./views/fridayRitualModal.vue";
 import appToolbar from "./components/layout/appToolbar.vue";
 import themesHelper from "./helpers/themesHelper";
+import { startInbox, stopInbox } from "./helpers/inboxWatcher";
 
 export default {
   name: "App",
@@ -429,6 +430,7 @@ export default {
     this.initialLoadFallbackTimer = setTimeout(this.finishInitialLoad, 6000);
     this.maybeAutoLoadBackup();
     this.initBackupScheduler();
+    this.initInbox();
     this.maybeShowWeeklySummary();
     this.maybeShowDailySummary();
     this.maybeClearPastTalk();
@@ -441,6 +443,8 @@ export default {
     clearInterval(this.dayCheckInterval);
     clearTimeout(this.dayChangeTimer);
     clearTimeout(this.initialLoadFallbackTimer);
+    clearTimeout(this.inboxStartTimer);
+    stopInbox();
     window.removeEventListener("focus", this.checkDayRollover);
     document.removeEventListener("visibilitychange", this.checkDayRollover);
     clearTimeout(this.typingIdleTimer);
@@ -471,6 +475,13 @@ export default {
       if (sessionStorage.getItem("wtd-autoloaded")) return;
       sessionStorage.setItem("wtd-autoloaded", "1");
       exportTool.importLatestFromPath(this.$store.getters.config.backupFolderPath);
+    },
+    // Claude inbox: watches the configured folder and adds the JSON entries
+    // it finds there to the feed of phased projects. Starts a few seconds
+    // after load so the project lists are already in the store.
+    initInbox: function () {
+      if (!isElectron()) return;
+      this.inboxStartTimer = setTimeout(() => startInbox(this.$store, __APP_VERSION__), 4000);
     },
     initBackupScheduler: function () {
       if (!isElectron()) return;

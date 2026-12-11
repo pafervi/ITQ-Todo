@@ -37,9 +37,23 @@
                 <i class="bi-calendar-week"></i>
                 {{ entry.snapshotKind === 'monday' ? ($t('phased.mondaySnapshot') || 'Monday open') : ($t('phased.fridaySnapshot') || 'Friday close') }}
               </span>
+              <span v-if="entry.source === 'claude'" class="pf-source" :title="$t('phased.sourceClaudeTitle') || 'Added by Claude through the inbox'">
+                <i class="bi-stars"></i> Claude
+              </span>
               <span v-if="entry.phaseId" class="pf-phase-tag" :style="{ color: phaseTagColor(entry.phaseId) }">{{ phaseName(entry.phaseId) }}</span>
             </div>
             <div class="pf-text">{{ entry.text }}</div>
+            <div v-if="entryImages(entry).length" class="pf-images">
+              <button
+                v-for="(src, i) in entryImages(entry)"
+                :key="i"
+                type="button"
+                class="pf-image"
+                @click="openImage(entry, i)"
+              >
+                <img :src="src" alt="" loading="lazy" />
+              </button>
+            </div>
             <div v-if="entry.kind === 'block' && entry.blockEndDate" class="pf-block-info">
               <i class="bi-arrow-right"></i>
               {{ $t('phased.blockEndDate') || 'Ended' }}: {{ formatDate(entry.blockEndDate) }}
@@ -68,12 +82,32 @@
         <span class="pf-legend-item"><span class="pf-legend-dot dot-note"></span>{{ $t('phased.kindNote') || 'Note' }}</span>
       </div>
     </div>
+    <!-- Lightbox. Teleported to the body so the elevated panel's stacking
+         context cannot cover it. -->
+    <Teleport to="body">
+      <div v-if="lightbox" class="pf-lightbox" @click.self="closeImage">
+        <button type="button" class="pf-lb-btn pf-lb-close" :title="$t('phased.imageClose') || 'Close'" @click="closeImage">
+          <i class="bi-x-lg"></i>
+        </button>
+        <button v-if="lightbox.images.length > 1" type="button" class="pf-lb-btn pf-lb-prev"
+          :title="$t('phased.imagePrev') || 'Previous image'" @click="stepImage(-1)">
+          <i class="bi-chevron-left"></i>
+        </button>
+        <img :src="lightbox.images[lightbox.index]" alt="" class="pf-lb-img" />
+        <button v-if="lightbox.images.length > 1" type="button" class="pf-lb-btn pf-lb-next"
+          :title="$t('phased.imageNext') || 'Next image'" @click="stepImage(1)">
+          <i class="bi-chevron-right"></i>
+        </button>
+        <div v-if="lightbox.images.length > 1" class="pf-lb-count">{{ lightbox.index + 1 }} / {{ lightbox.images.length }}</div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <script>
 import moment from "moment";
 import phasedProjectHelper from "../../helpers/phasedProjectHelper";
+import imageHelper from "../../helpers/imageHelper";
 
 export default {
   name: "phaseFeed",
@@ -84,6 +118,14 @@ export default {
     logEntries: { required: true, type: Array },
   },
   emits: ["addEntry", "editEntry", "removeEntry"],
+  data() {
+    return {
+      lightbox: null, // { images: [dataUrl], index }
+    };
+  },
+  beforeUnmount() {
+    window.removeEventListener("keydown", this.onLightboxKey, true);
+  },
   computed: {
     sortedEntries() {
       // Descending by date so the most recent event sits on top of the
@@ -127,6 +169,35 @@ export default {
     },
   },
   methods: {
+    entryImages(entry) {
+      return imageHelper.sanitizeImages(entry && entry.images);
+    },
+    openImage(entry, index) {
+      let images = this.entryImages(entry);
+      if (!images.length) return;
+      this.lightbox = { images: images, index: Math.min(Math.max(index, 0), images.length - 1) };
+      // Capture phase + stopPropagation so ESC closes only the lightbox and
+      // not the phased panel behind it.
+      window.addEventListener("keydown", this.onLightboxKey, true);
+    },
+    closeImage() {
+      this.lightbox = null;
+      window.removeEventListener("keydown", this.onLightboxKey, true);
+    },
+    stepImage(delta) {
+      if (!this.lightbox) return;
+      let n = this.lightbox.images.length;
+      this.lightbox.index = (this.lightbox.index + delta + n) % n;
+    },
+    onLightboxKey(e) {
+      if (!this.lightbox) return;
+      if (e.key === "Escape") this.closeImage();
+      else if (e.key === "ArrowLeft") this.stepImage(-1);
+      else if (e.key === "ArrowRight") this.stepImage(1);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    },
     formatDate(d) {
       if (!d) return "";
       return moment(d).format("YYYY-MM-DD");
@@ -345,6 +416,38 @@ export default {
   font-family: var(--app-font-family, inherit);
   line-height: 1.5;
 }
+.pf-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--app-font-family, inherit);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 3px;
+  color: var(--accent-color, #5e6ef2);
+  background: color-mix(in srgb, var(--accent-color, #5e6ef2) 14%, transparent);
+  i { font-size: 10px; }
+}
+.pf-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pf-image {
+  padding: 0;
+  border: 1px solid rgba(140, 140, 140, 0.3);
+  border-radius: 6px;
+  background: transparent;
+  overflow: hidden;
+  cursor: zoom-in;
+  line-height: 0;
+  &:hover { border-color: var(--accent-color, #5e6ef2); }
+  img { max-height: 84px; max-width: 160px; object-fit: cover; display: block; }
+}
 .pf-block-info {
   margin-top: 4px;
   font-family: var(--app-font-family, inherit);
@@ -425,5 +528,54 @@ export default {
   &.dot-decision { background: #b8893a; .dark-theme & { background: #d4a85a; } }
   &.dot-block { background: #c84b3b; .dark-theme & { background: #e07866; } }
   &.dot-note { background: #5e6ef2; }
+}
+</style>
+
+<style lang="scss">
+/* Not scoped: the lightbox is teleported to the body. */
+.pf-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  background: rgba(0, 0, 0, 0.82);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  .pf-lb-img {
+    max-width: 92vw;
+    max-height: 90vh;
+    object-fit: contain;
+    border-radius: 6px;
+    box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
+    background: #fff;
+  }
+  .pf-lb-btn {
+    position: absolute;
+    border: none;
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    font-size: 1.1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    &:hover { background: rgba(255, 255, 255, 0.28); }
+  }
+  .pf-lb-close { top: 18px; right: 22px; }
+  .pf-lb-prev { left: 22px; top: 50%; transform: translateY(-50%); }
+  .pf-lb-next { right: 22px; top: 50%; transform: translateY(-50%); }
+  .pf-lb-count {
+    position: absolute;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: #fff;
+    font-size: 0.8rem;
+    letter-spacing: 0.08em;
+    opacity: 0.8;
+  }
 }
 </style>

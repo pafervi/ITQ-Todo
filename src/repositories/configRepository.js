@@ -57,6 +57,9 @@ export default {
         nextTalkDate: "",
         backupEnabled: false,
         backupFolderPath: "",
+        // Inbox folder where Claude drops log entries (see inboxHelper.js).
+        inboxEnabled: false,
+        inboxFolderPath: "",
         autoLoadLatestBackup: false,
         lastBackupDate: "",
         // Friday wrap-up ritual: auto-opens on Fridays once the clock hits

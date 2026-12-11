@@ -2,10 +2,13 @@ import dbRepository from "../../repositories/dbRepository";
 
 // Log entries live per phased project. state.logEntries is a dict keyed by
 // projectId. Each entry is an array of LogEntry objects:
-//   { id, projectId, phaseId, date, kind, text, blockEndDate, snapshotKind }
+//   { id, projectId, phaseId, date, kind, text, blockEndDate, snapshotKind,
+//     images?, source? }
 // Kind: 'note' | 'milestone' | 'decision' | 'block'.
 // snapshotKind (optional): 'monday' | 'friday' when the entry came from an
 // automated weekly snapshot prompt.
+// images (optional): array of compressed image data URLs (see imageHelper).
+// source (optional): 'claude' when the entry came in through the inbox folder.
 const state = {
   logEntries: {},
 };

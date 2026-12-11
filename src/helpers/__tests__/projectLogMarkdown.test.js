@@ -70,3 +70,31 @@ describe("projectLogMarkdown.filename", () => {
     expect(projectLogMarkdown.filename("", NOW)).toBe("project-timeline-log-2026-11-05.md");
   });
 });
+
+describe("projectLogMarkdown with images and inbox entries", () => {
+  const PNG =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  const withImages = [
+    { id: "1", date: "2026-10-20", kind: "note", text: "Plot of the RDF", images: [PNG, "not-an-image", PNG] },
+    { id: "2", date: "2026-10-21", kind: "decision", text: "Use MACE L1", source: "claude" },
+  ];
+  const md = projectLogMarkdown.build(project, phases, withImages, NOW);
+
+  it("embeds valid images as indented markdown images and skips junk", () => {
+    expect(md).toContain("  ![image 1](" + PNG + ")");
+    expect(md).toContain("  ![image 2](" + PNG + ")");
+    expect(md).not.toContain("not-an-image");
+  });
+
+  it("counts the images in the summary", () => {
+    expect(md).toContain("- Images: 2 (embedded as data URLs)");
+  });
+
+  it("tags entries written through the inbox", () => {
+    expect(md).toContain("- 2026-10-21 [decision, claude] Use MACE L1");
+  });
+
+  it("does not mention images when there are none", () => {
+    expect(projectLogMarkdown.build(project, phases, entries, NOW)).not.toContain("Images:");
+  });
+});

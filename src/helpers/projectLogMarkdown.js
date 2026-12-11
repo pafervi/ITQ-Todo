@@ -1,4 +1,5 @@
 import moment from "moment";
+import imageHelper from "./imageHelper";
 
 // Markdown export of a phased project: Gantt (as a Mermaid block plus a plain
 // table) and the log feed, written to be pasted or uploaded as context for an
@@ -107,6 +108,8 @@ function summaryLines(project, phases, entries, now) {
   let kinds = ["milestone", "decision", "block", "note"].filter((k) => byKind[k]).map((k) => byKind[k] + " " + k + (byKind[k] === 1 ? "" : "s"));
   lines.push("- Log entries: " + entries.length + (kinds.length ? " (" + kinds.join(", ") + ")" : ""));
 
+  let imageCount = entries.reduce((n, e) => n + validImages(e).length, 0);
+  if (imageCount) lines.push("- Images: " + imageCount + " (embedded as data URLs)");
   let openBlocks = entries.filter((e) => e.kind === "block" && !e.blockEndDate);
   if (openBlocks.length) lines.push("- Open blocks: " + openBlocks.length);
   return lines;
@@ -172,18 +175,28 @@ function phaseTable(phases, entries) {
   return rows.join("\n");
 }
 
+function validImages(entry) {
+  return Array.isArray(entry && entry.images) ? entry.images.filter((src) => imageHelper.isDataUrl(src)) : [];
+}
+
 function entryLine(entry, phaseNames) {
   let tags = [];
   let kind = KIND_LABEL[entry.kind] || "note";
   tags.push(kind);
   if (entry.snapshotKind && SNAPSHOT_LABEL[entry.snapshotKind]) tags.push(SNAPSHOT_LABEL[entry.snapshotKind]);
+  if (entry.source === "claude") tags.push("claude");
   if (entry.kind === "block") {
     let end = validDate(entry.blockEndDate);
     tags.push(end ? "until " + end.format("YYYY-MM-DD") : "ongoing");
   }
   let phase = entry.phaseId && phaseNames[entry.phaseId] ? " (" + phaseNames[entry.phaseId] + ")" : "";
   let date = validDate(entry.date);
-  return "- " + (date ? date.format("YYYY-MM-DD") : String(entry.date || "undated")) + " [" + tags.join(", ") + "]" + phase + " " + indentLines(entry.text);
+  let line = "- " + (date ? date.format("YYYY-MM-DD") : String(entry.date || "undated")) + " [" + tags.join(", ") + "]" + phase + " " + indentLines(entry.text);
+  // Images are embedded as data URLs, indented to stay inside the list item.
+  validImages(entry).forEach((src, i) => {
+    line += "\n  ![image " + (i + 1) + "](" + src + ")";
+  });
+  return line;
 }
 
 function logSection(entries, phases) {

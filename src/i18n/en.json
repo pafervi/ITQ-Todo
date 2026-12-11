@@ -77,6 +77,7 @@
         "backupErrBrowser": "Backup requires the desktop app.",
         "backupErrForeign": "That looks like a Windows path on a non-Windows system.",
         "backupErrGeneric": "Backup failed: {0}",
+        "backupErrAuto": "Automatic backup failed: {0}. It will retry in a few minutes.",
         "backupErrNoPath": "Set a backup folder first.",
         "backupOkTemplate": "Backup saved: {0} ({1} KB) in {2}"
     },
@@ -665,6 +666,7 @@
         "blockEndDate": "End date (optional)",
         "blockEndHint": "Leave empty if the block is still ongoing.",
         "blockOpen": "ongoing",
+        "blockEndedOn": "Ended",
         "kindNote": "Note",
         "kindMilestone": "Milestone",
         "kindDecision": "Decision",
@@ -691,6 +693,7 @@
         "autoLogBlocked": "Phase blocked",
         "autoLogStarted": "Phase started",
         "errNameRequired": "A project name is required",
+        "errPhaseNameRequired": "A phase name is required",
         "errDatesRequired": "Start and end date are required",
         "errDateOrder": "End date cannot be before start date",
         "errTextRequired": "Entry text cannot be empty",

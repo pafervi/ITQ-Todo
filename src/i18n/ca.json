@@ -77,6 +77,7 @@
         "backupErrBrowser": "La còpia de seguretat requereix l'app d'escriptori.",
         "backupErrForeign": "Sembla una ruta de Windows en un sistema que no és Windows.",
         "backupErrGeneric": "Ha fallat la còpia de seguretat: {0}",
+        "backupErrAuto": "Ha fallat la còpia automàtica: {0}. Es reintentarà d'ací a uns minuts.",
         "backupErrNoPath": "Primer indica una carpeta de còpies.",
         "backupOkTemplate": "Còpia guardada: {0} ({1} KB) a {2}"
     },
@@ -665,6 +666,7 @@
         "blockEndDate": "Data de fi (opcional)",
         "blockEndHint": "Deixa-ho buit si el bloqueig segueix obert.",
         "blockOpen": "en curs",
+        "blockEndedOn": "Va acabar",
         "kindNote": "Nota",
         "kindMilestone": "Fita",
         "kindDecision": "Decisió",
@@ -691,6 +693,7 @@
         "autoLogBlocked": "Fase bloquejada",
         "autoLogStarted": "Fase iniciada",
         "errNameRequired": "El nom del projecte és obligatori",
+        "errPhaseNameRequired": "Cal un nom per a la fase",
         "errDatesRequired": "Les dates d'inici i fi són obligatòries",
         "errDateOrder": "La data de fi no pot ser anterior a la d'inici",
         "errTextRequired": "El text de l'entrada no pot estar buit",

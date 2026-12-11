@@ -56,7 +56,7 @@
             </div>
             <div v-if="entry.kind === 'block' && entry.blockEndDate" class="pf-block-info">
               <i class="bi-arrow-right"></i>
-              {{ $t('phased.blockEndDate') || 'Ended' }}: {{ formatDate(entry.blockEndDate) }}
+              {{ $t('phased.blockEndedOn') }}: {{ formatDate(entry.blockEndDate) }}
             </div>
             <div v-else-if="entry.kind === 'block' && !entry.blockEndDate" class="pf-block-info pf-block-open">
               <i class="bi-hourglass-split"></i>

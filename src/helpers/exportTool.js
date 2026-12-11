@@ -4,6 +4,7 @@ import dbRepository from "../repositories/dbRepository";
 import { Toast, Modal } from "bootstrap";
 import migrations from "../migrations/migrations";
 import wrapupLogHelper from "./wrapupLogHelper";
+import backupPolicy from "./backupPolicy";
 import isElectron from "is-electron";
 import moment from "moment";
 
@@ -96,8 +97,14 @@ export default {
           let filename = `LatticeTodoBackup-${moment().format("YYYY-MM-DD")}.wtdb`;
           let fullPath = path.join(resolved, filename);
           let json = JSON.stringify(data);
-          fs.writeFileSync(fullPath, json, "utf-8");
-          resolve({ ok: true, filename: filename, folder: resolved, bytes: json.length });
+          // Write to a temporary file and rename, so a crash or a full disk
+          // never leaves a truncated backup as the newest file.
+          let tmpPath = fullPath + ".tmp";
+          fs.writeFileSync(tmpPath, json, "utf-8");
+          fs.renameSync(tmpPath, fullPath);
+          // The backup now equals the local data, so it is not "newer".
+          backupPolicy.markLocalSave();
+          resolve({ ok: true, filename: filename, folder: resolved, bytes: new TextEncoder().encode(json).length });
         } catch (e) {
           console.log("[backup] " + e.message);
           resolve({ ok: false, error: e.message || String(e) });
@@ -105,31 +112,51 @@ export default {
       });
     });
   },
-  // Looks for the most recently modified .wtdb file in folderPath and imports
-  // it, the same way a manual "Import data" would. Electron-only. Resolves
-  // true/false depending on whether a backup was actually found and loaded.
-  importLatestFromPath(folderPath) {
+  // Looks for the most recently modified valid .wtdb file in folderPath and
+  // imports it, the same way a manual "Import data" would. Electron-only.
+  // Resolves true/false depending on whether a backup was actually loaded.
+  //
+  // It is skipped when the local data changed after the backup was written
+  // (lastLocalSaveMs, see backupPolicy), and a safety copy of the local data
+  // is written to <folder>/pre-import before anything is replaced. A corrupt
+  // newest file falls back to the previous one.
+  importLatestFromPath(folderPath, lastLocalSaveMs) {
     if (!isElectron() || !folderPath || platformHelper.isForeignPath(folderPath)) return Promise.resolve(false);
     return new Promise((resolve) => {
       try {
         const fs = require("fs");
         const path = require("path");
         if (!fs.existsSync(folderPath)) return resolve(false);
-        let files = fs.readdirSync(folderPath).filter((f) => f.endsWith(".wtdb"));
-        if (!files.length) return resolve(false);
-        files.sort(
-          (a, b) =>
-            fs.statSync(path.join(folderPath, b)).mtimeMs - fs.statSync(path.join(folderPath, a)).mtimeMs
-        );
-        let raw = fs.readFileSync(path.join(folderPath, files[0]), "utf-8");
-        let data = JSON.parse(raw);
-        if ("config" in data) {
-          importData(data);
+        let files = backupPolicy
+          .backupFileNames(fs.readdirSync(folderPath))
+          .map((f) => ({ name: f, mtimeMs: fs.statSync(path.join(folderPath, f)).mtimeMs }))
+          .sort((a, b) => b.mtimeMs - a.mtimeMs);
+        let chosen = null;
+        for (let f of files) {
+          try {
+            let data = JSON.parse(fs.readFileSync(path.join(folderPath, f.name), "utf-8"));
+            if ("config" in data) {
+              chosen = { data: data, mtimeMs: f.mtimeMs, name: f.name };
+              break;
+            }
+          } catch (e) {
+            console.log("[backup] skipping unreadable " + f.name + ": " + e.message);
+          }
+        }
+        if (!chosen) return resolve(false);
+        if (!backupPolicy.backupIsNewer(chosen.mtimeMs, lastLocalSaveMs)) {
+          console.log("[backup] auto-load skipped: local data is newer than " + chosen.name);
+          return resolve(false);
+        }
+        writeSafetyCopy(folderPath, function (ok) {
+          if (!ok) {
+            console.log("[backup] auto-load aborted: could not write the safety copy");
+            return resolve(false);
+          }
+          importData(chosen.data);
           migrations.migrate();
           resolve(true);
-        } else {
-          resolve(false);
-        }
+        });
       } catch (e) {
         console.log("[backup] " + e.message);
         resolve(false);
@@ -137,6 +164,34 @@ export default {
     });
   },
 };
+
+// Saves the current local data to <folder>/pre-import so an automatic import
+// can always be undone, and keeps only the newest few copies.
+function writeSafetyCopy(folderPath, done) {
+  buildFullData(function (data) {
+    try {
+      const fs = require("fs");
+      const path = require("path");
+      let dir = path.join(folderPath, "pre-import");
+      fs.mkdirSync(dir, { recursive: true });
+      let file = path.join(dir, `LatticeTodoBeforeImport-${moment().format("YYYYMMDD-HHmmss")}.wtdb`);
+      fs.writeFileSync(file + ".tmp", JSON.stringify(data), "utf-8");
+      fs.renameSync(file + ".tmp", file);
+      console.log("[backup] safety copy written: " + file);
+      backupPolicy.safetyCopiesToPrune(fs.readdirSync(dir)).forEach((n) => {
+        try {
+          fs.unlinkSync(path.join(dir, n));
+        } catch (e) {
+          console.log("[backup] " + e.message);
+        }
+      });
+      done(true);
+    } catch (e) {
+      console.log("[backup] " + e.message);
+      done(false);
+    }
+  });
+}
 
 function buildFullData(onComplete) {
   var data = storageRepository.as_json();
@@ -266,6 +321,8 @@ function importLocalStorageData(data) {
   storageRepository.load_json(data);
   var merged = wrapupLogHelper.mergeLogs(localWrapups, wrapupLogHelper.parseLog(data[wrapupLogHelper.KEY]));
   if (Object.keys(merged).length) wrapupLogHelper.saveLog(merged);
+  // The local data now equals the backup; a later change moves this forward.
+  backupPolicy.markLocalSave();
 }
 
 function importIndexedDbData(a_data, table) {

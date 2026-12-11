@@ -1220,6 +1220,7 @@ export default {
   font-size: 0.88rem;
   font-weight: 600;
   min-width: 0;
+  position: relative;
 }
 .ov-lane.is-projects .ov-label {
   color: var(--ov-muted);
@@ -1291,8 +1292,22 @@ export default {
     opacity: 0 !important;
   }
 }
-.ov-label:hover .ov-lane-del:not(:disabled) {
+.ov-label:hover .ov-lane-del:not(:disabled),
+.ov-label:focus-within .ov-lane-del:not(:disabled) {
   opacity: 1;
+}
+/* The move up / move down / delete buttons used to sit in the flex row and
+   stole about 60px even while invisible, so lane names were cut to "Resea".
+   They now float over the end of the label and only show on hover. */
+.ov-label .ov-lane-del {
+  position: absolute;
+  top: 9px;
+  line-height: 1;
+  background: var(--ov-surface, #fff);
+  border-radius: 4px;
+  &:nth-last-child(1) { right: 6px; }
+  &:nth-last-child(2) { right: 26px; }
+  &:nth-last-child(3) { right: 46px; }
 }
 
 .ov-track {

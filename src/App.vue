@@ -203,6 +203,7 @@
         :sub-text="'(' + $t('ui.deadlines') + ')'"
         @subTextClick="openDeadlinesModal"
       ></toast-message>
+      <toast-message id="backupFailedToast" :text="backupFailedText"></toast-message>
     </div>
   </div>
   <div v-if="!compatible" class="compatible d-flex flex-column justify-content-center align-items-center p-5">
@@ -274,6 +275,7 @@ import fridayRitualModal from "./views/fridayRitualModal.vue";
 import appToolbar from "./components/layout/appToolbar.vue";
 import themesHelper from "./helpers/themesHelper";
 import { startInbox, stopInbox } from "./helpers/inboxWatcher";
+import backupPolicy from "./helpers/backupPolicy";
 
 export default {
   name: "App",
@@ -333,6 +335,10 @@ export default {
       resizerY: 0,
       deadlinesSoonText: "",
       backupCheckInterval: null,
+      backupRunning: false,
+      lastBackupAttemptMs: 0,
+      backupFailNotifiedDate: "",
+      backupFailedText: "",
       nowHour: moment().hour(),
       timeTintInterval: null,
       // YYYYMMDD of the day the app considers "today"; compared against the
@@ -428,6 +434,7 @@ export default {
     // Safety net: if for any reason a list never reports in, still run the
     // start-up routine instead of silently skipping it.
     this.initialLoadFallbackTimer = setTimeout(this.finishInitialLoad, 6000);
+    window.addEventListener("wtd-saved", this.onLocalSaved);
     this.maybeAutoLoadBackup();
     this.initBackupScheduler();
     this.initInbox();
@@ -441,10 +448,12 @@ export default {
   unmounted() {
     clearInterval(this.timeTintInterval);
     clearInterval(this.dayCheckInterval);
+    clearInterval(this.backupCheckInterval);
     clearTimeout(this.dayChangeTimer);
     clearTimeout(this.initialLoadFallbackTimer);
     clearTimeout(this.inboxStartTimer);
     stopInbox();
+    window.removeEventListener("wtd-saved", this.onLocalSaved);
     window.removeEventListener("focus", this.checkDayRollover);
     document.removeEventListener("visibilitychange", this.checkDayRollover);
     clearTimeout(this.typingIdleTimer);
@@ -474,7 +483,7 @@ export default {
       if (!this.$store.getters.config.backupFolderPath) return;
       if (sessionStorage.getItem("wtd-autoloaded")) return;
       sessionStorage.setItem("wtd-autoloaded", "1");
-      exportTool.importLatestFromPath(this.$store.getters.config.backupFolderPath);
+      exportTool.importLatestFromPath(this.$store.getters.config.backupFolderPath, backupPolicy.readLastLocalSave());
     },
     // Claude inbox: watches the configured folder and adds the JSON entries
     // it finds there to the feed of phased projects. Starts a few seconds
@@ -489,14 +498,38 @@ export default {
       this.maybeRunDailyBackup();
     },
     maybeRunDailyBackup: function () {
-      if (!this.$store.getters.config.backupEnabled) return;
-      if (!this.$store.getters.config.backupFolderPath) return;
-      let today = moment().format("YYYY-MM-DD");
-      if (this.$store.getters.config.lastBackupDate === today) return;
-      if (moment().hour() < 14) return;
-      exportTool.exportToPath(this.$store.getters.config.backupFolderPath);
-      this.$store.commit("updateConfig", { val: today, key: "lastBackupDate" });
-      configRepository.update(this.$store.getters.config);
+      if (this.backupRunning) return;
+      let config = this.$store.getters.config;
+      let now = moment();
+      if (!backupPolicy.dueForDailyBackup(config, now, this.lastBackupAttemptMs)) return;
+      this.backupRunning = true;
+      this.lastBackupAttemptMs = now.valueOf();
+      // Only a backup that was really written counts as done; a failed one is
+      // retried (see backupPolicy.RETRY_MS) and reported once per day.
+      exportTool
+        .exportToPath(config.backupFolderPath)
+        .then((res) => {
+          if (res && res.ok) {
+            this.$store.commit("updateConfig", { val: now.format("YYYY-MM-DD"), key: "lastBackupDate" });
+            configRepository.update(this.$store.getters.config);
+            return;
+          }
+          let today = now.format("YYYY-MM-DD");
+          if (this.backupFailNotifiedDate === today) return;
+          this.backupFailNotifiedDate = today;
+          this.backupFailedText = this.$t("settings.backupErrAuto", [(res && res.error) || "unknown"]);
+          this.$nextTick(() => {
+            new Toast(document.getElementById("backupFailedToast")).show();
+          });
+        })
+        .finally(() => {
+          this.backupRunning = false;
+        });
+    },
+    // Remembers when the local data last changed, so an auto-loaded backup
+    // never overwrites newer local work (see backupPolicy.backupIsNewer).
+    onLocalSaved: function () {
+      backupPolicy.markLocalSave();
     },
     maybeShowWeeklySummary: function () {
       // Friday only, once per day, and only once the welcome wizard is done.
@@ -938,6 +971,15 @@ export default {
       immediate: true,
       handler: function (val) {
         fontHelper.applyLink(val);
+      },
+    },
+    // Teleported nodes (elevated project panel, overview popovers) live
+    // directly under <body>, outside #app-container, so the `.dark-theme`
+    // ancestor rules would never match them. Mirror the class on <body>.
+    darkTheme: {
+      immediate: true,
+      handler: function (val) {
+        document.body.classList.toggle("dark-theme", !!val);
       },
     },
     accentColor: {

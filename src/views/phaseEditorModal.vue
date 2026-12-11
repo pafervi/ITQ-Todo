@@ -163,7 +163,7 @@ export default {
     },
     save() {
       if (!this.draft.name.trim()) {
-        this.error = this.$t("phased.errNameRequired") || "A phase name is required";
+        this.error = this.$t("phased.errPhaseNameRequired") || "A phase name is required";
         return;
       }
       if (!this.draft.startDate || !this.draft.endDate) {

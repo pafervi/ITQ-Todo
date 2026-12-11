@@ -22,6 +22,7 @@ export function createInboxWatcher(deps) {
   const nowMs = deps.nowMs || (() => Date.now());
   const log = deps.log || (() => {});
   let scanning = false;
+  let rescanRequested = false; // a scan was asked for while another one was running
   let rescanTimer = null;
   let watchTimer = null;
   let interval = null;
@@ -66,7 +67,12 @@ export function createInboxWatcher(deps) {
   // Looks at the inbox once. Returns { added, processed, rejected, pending }.
   async function scan(root) {
     let summary = { added: 0, processed: 0, rejected: 0, pending: 0 };
-    if (scanning || !root) return summary;
+    if (!root) return summary;
+    if (scanning) {
+      // A file that arrives during a scan must not wait for the next interval.
+      rescanRequested = true;
+      return summary;
+    }
     scanning = true;
     try {
       let d = ensureFolders(root);
@@ -131,7 +137,12 @@ export function createInboxWatcher(deps) {
       // Retry soon, once the files have settled.
       clearTimeout(rescanTimer);
       rescanTimer = setTimeout(() => scan(root), settleMs + 500);
+    } else if (rescanRequested) {
+      rescanRequested = false;
+      clearTimeout(rescanTimer);
+      rescanTimer = setTimeout(() => scan(root), 50);
     }
+    rescanRequested = false;
     return summary;
   }
 

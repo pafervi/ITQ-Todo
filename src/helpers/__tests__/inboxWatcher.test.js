@@ -182,6 +182,28 @@ describe("scan", () => {
     expect(ls("rejected").some((n) => n.endsWith(".reason.txt"))).toBe(true);
   });
 
+  it("scans again when a file arrives while a scan is running", async () => {
+    let first = true;
+    let w = makeWatcher({
+      loadContext: async () => {
+        if (first) {
+          first = false;
+          // A second file lands while the first one is being processed.
+          drop("late.json", { project: "p1", text: "late" });
+          await w.scan(root); // would be dropped without the rescan request
+        }
+        return { projects: inboxHelper.eligibleProjects(lists, phases), existingInboxIds: existing };
+      },
+    });
+    w.ensureFolders(root);
+    drop("early.json", { project: "p1", text: "early" });
+    await w.scan(root);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(added.map((e) => e.text).sort()).toEqual(["early", "late"]);
+    expect(ls("inbox")).toEqual([]);
+    w.stop();
+  });
+
   it("does nothing without a folder", async () => {
     let res = await makeWatcher().scan("");
     expect(res).toEqual({ added: 0, processed: 0, rejected: 0, pending: 0 });

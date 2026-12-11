@@ -621,6 +621,7 @@ export default {
         { id: "dark",       title: darkOn ? "Switch to light theme" : "Switch to dark theme", hint: "Toggle colour theme", icon: "bi-circle-half", run: this.cmdToggleTheme },
         { id: "people",     title: this.$t("ui.people"),   hint: "Who's waiting on who",     icon: "ph ph-address-book", run: function () { this.openModal("peopleModal"); } },
         { id: "friday",     title: "Friday wrap-up",       hint: "Close the week in 90s",    icon: "bi-stars",         run: function () { this.openModal("fridayRitualModal"); } },
+        { id: "wrapups",    title: "Wrap-up history",      hint: "Every weekly wrap-up saved", icon: "bi-clock-history", run: function () { this.hidePalette(); setTimeout(() => window.dispatchEvent(new CustomEvent("open-wrapup-history")), 150); } },
       ];
     },
     filteredCommands: function () {

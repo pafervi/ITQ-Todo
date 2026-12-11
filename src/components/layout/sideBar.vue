@@ -75,6 +75,10 @@
           <i class="ph ph-sparkle sb-icon"></i>
           <span class="sb-label">{{ $t('ui.fridayRitual') || 'Friday wrap-up' }}</span>
         </div>
+        <div class="sb-item" :title="$t('ui.ritualHistoryTitle')" @click="openWrapupHistory">
+          <i class="ph ph-arrow-counter-clockwise sb-icon"></i>
+          <span class="sb-label">{{ $t('ui.ritualHistoryShort') }}</span>
+        </div>
       </div>
 
       <span class="sb-spacer"></span>
@@ -239,6 +243,10 @@ export default {
     clearTimeout(this.enterTimer);
   },
   methods: {
+    // The wrap-up modal listens for this event and opens on its history tab.
+    openWrapupHistory: function () {
+      window.dispatchEvent(new CustomEvent("open-wrapup-history"));
+    },
     toggleOverview: function () {
       this.$store.commit("setOverviewOpen", !this.$store.getters.overviewOpen);
     },

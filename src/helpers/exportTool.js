@@ -3,6 +3,7 @@ import storageRepository from "../repositories/storageRepository";
 import dbRepository from "../repositories/dbRepository";
 import { Toast, Modal } from "bootstrap";
 import migrations from "../migrations/migrations";
+import wrapupLogHelper from "./wrapupLogHelper";
 import isElectron from "is-electron";
 import moment from "moment";
 
@@ -253,11 +254,18 @@ function importData(data) {
 }
 
 function importLocalStorageData(data) {
+  // clean() wipes all of localStorage, including the Friday wrap-up log, and
+  // load_json only restores config and the project list. Keep the local log
+  // and merge it with the one inside the backup (the newest save of each
+  // week wins) so an import never loses a wrap-up.
+  var localWrapups = wrapupLogHelper.loadLog();
   storageRepository.clean();
   var configData = JSON.parse(data.config);
   configData.importing = true;
   data.config = JSON.stringify(configData)
   storageRepository.load_json(data);
+  var merged = wrapupLogHelper.mergeLogs(localWrapups, wrapupLogHelper.parseLog(data[wrapupLogHelper.KEY]));
+  if (Object.keys(merged).length) wrapupLogHelper.saveLog(merged);
 }
 
 function importIndexedDbData(a_data, table) {

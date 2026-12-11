@@ -3,13 +3,56 @@
     <div class="modal-dialog modal-dialog-centered modal-lg">
       <div class="modal-content ritual-content">
         <div class="ritual-head">
-          <div class="ritual-eyebrow">{{ weekLabel }}</div>
-          <h1 class="ritual-title">{{ $t('ui.ritualTitle') || 'Friday wrap-up' }}</h1>
-          <div class="ritual-subtitle">{{ $t('ui.ritualSubtitle') || 'Close the week in 90 seconds.' }}</div>
+          <div class="ritual-eyebrow">{{ view === 'week' ? weekLabel : $t('ui.ritualTitle') }}</div>
+          <h1 class="ritual-title">{{ view === 'week' ? $t('ui.ritualTitle') : $t('ui.ritualHistoryTitle') }}</h1>
+          <div class="ritual-subtitle">{{ view === 'week' ? $t('ui.ritualSubtitle') : $t('ui.ritualHistorySubtitle') }}</div>
           <i class="bi-x ritual-close" data-bs-dismiss="modal"></i>
+          <div class="ritual-tabs">
+            <button type="button" class="rt-tab" :class="{ active: view === 'week' }" @click="showView('week')">
+              {{ $t('ui.ritualTabWeek') }}
+            </button>
+            <button type="button" class="rt-tab" :class="{ active: view === 'history' }" @click="showView('history')">
+              {{ $t('ui.ritualTabHistory') }}
+              <span v-if="history.length" class="rt-count">{{ history.length }}</span>
+            </button>
+          </div>
         </div>
 
-        <div class="ritual-body">
+        <!-- History: every week saved so far, newest first. Read only. -->
+        <div v-show="view === 'history'" class="ritual-body ritual-history">
+          <p v-if="!historyWeeks.length" class="ritual-empty">{{ $t('ui.ritualHistoryEmpty') }}</p>
+          <article v-for="w in historyWeeks" :key="w.key" class="rh-week">
+            <header class="rh-head">
+              <span class="rh-range">{{ w.label }}</span>
+              <span class="rh-key">{{ w.key }}</span>
+            </header>
+            <div v-if="w.stats" class="rh-chips">
+              <span class="rh-chip">{{ w.stats.shipped }} {{ $t('ui.ritualShipped') }}</span>
+              <span class="rh-chip">{{ w.stats.carriedOver }} {{ $t('ui.ritualCarried') }}</span>
+              <span class="rh-chip">{{ w.stats.overdueNow }} {{ $t('ui.ritualOverdue') }}</span>
+            </div>
+            <div v-if="w.shipped.length" class="rh-shipped">
+              <span v-for="g in w.shipped" :key="g.name" class="rh-shipped-item">{{ g.name }} · {{ g.count }}</span>
+            </div>
+            <div v-for="f in w.fields" :key="f.id" class="rh-field">
+              <div class="rp-head">{{ f.label }}</div>
+              <p class="rh-text">{{ f.text }}</p>
+            </div>
+            <p v-if="!w.fields.length" class="ritual-empty">{{ $t('ui.ritualHistoryNoNotes') }}</p>
+          </article>
+        </div>
+
+        <div v-show="view === 'history'" class="ritual-foot">
+          <button type="button" class="rl-btn rl-btn-ghost" data-bs-dismiss="modal">
+            {{ $t('ui.ritualHistoryClose') }}
+          </button>
+          <button type="button" class="rl-btn rl-btn-primary" :disabled="!historyWeeks.length" @click="exportHistoryMarkdown">
+            <i class="ph ph-download-simple"></i>
+            {{ $t('ui.ritualHistoryExport') }}
+          </button>
+        </div>
+
+        <div v-show="view === 'week'" class="ritual-body">
           <!-- Auto-generated stats block: no user input, just a readout of
                what the week looked like, so there's always something on
                screen when the modal opens. -->
@@ -88,7 +131,7 @@
           </div>
         </div>
 
-        <div class="ritual-foot">
+        <div v-show="view === 'week'" class="ritual-foot">
           <button type="button" class="rl-btn rl-btn-ghost" data-bs-dismiss="modal">
             {{ $t('ui.ritualLater') || 'Later' }}
           </button>
@@ -111,29 +154,12 @@ import { Modal } from "bootstrap";
 import moment from "moment";
 import configRepository from "../repositories/configRepository";
 import overviewAgendaList from "../components/overviewAgendaList.vue";
+import wrapupLogHelper from "../helpers/wrapupLogHelper";
 
-const STORAGE_KEY = "fridayRitualLog";
-
-function loadLog() {
-  try {
-    let raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch (e) {
-    return {};
-  }
-}
-
-function saveLog(log) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(log));
-  } catch (e) { /* best-effort */ }
-}
-
-function weekKey() {
-  // ISO week + year: "2026-W40"
-  let m = moment();
-  return m.isoWeekYear() + "-W" + String(m.isoWeek()).padStart(2, "0");
-}
+// The log itself (storage, merge on import, markdown) lives in wrapupLogHelper.
+const loadLog = wrapupLogHelper.loadLog;
+const saveLog = wrapupLogHelper.saveLog;
+const weekKey = wrapupLogHelper.weekKey;
 
 export default {
   name: "fridayRitualModal",
@@ -144,18 +170,50 @@ export default {
       entry: { win: "", drag: "", next: "" },
       refreshToken: 0,
       autoTimer: null,
+      view: "week",
+      pendingView: null,
+      history: [],
     };
   },
   mounted() {
     document.getElementById("fridayRitualModal").addEventListener("show.bs.modal", this.onShow);
+    window.addEventListener("open-wrapup-history", this.openHistory);
+    this.refreshHistory();
     this.scheduleAutoOpen();
   },
   unmounted() {
     document.getElementById("fridayRitualModal").removeEventListener("show.bs.modal", this.onShow);
+    window.removeEventListener("open-wrapup-history", this.openHistory);
     if (this.autoTimer) clearInterval(this.autoTimer);
   },
   methods: {
+    refreshHistory: function () {
+      this.history = wrapupLogHelper.listWeeks(loadLog());
+    },
+    showView: function (name) {
+      this.view = name;
+      if (name === "history") this.refreshHistory();
+    },
+    // Opens the modal straight on the history tab (sidebar item and the
+    // ">wrapups" palette command dispatch the "open-wrapup-history" event).
+    openHistory: function () {
+      let el = document.getElementById("fridayRitualModal");
+      if (!el) return;
+      if (el.classList.contains("show")) {
+        this.showView("history");
+        return;
+      }
+      this.pendingView = "history";
+      Modal.getOrCreateInstance(el).show();
+    },
+    exportHistoryMarkdown: function () {
+      let text = wrapupLogHelper.allToMarkdown(loadLog(), this.language);
+      wrapupLogHelper.downloadText("wrapup-history.md", text);
+    },
     onShow: function () {
+      this.view = this.pendingView || "week";
+      this.pendingView = null;
+      this.refreshHistory();
       // Load any existing entry for this ISO week so the user can keep
       // editing the same wrap-up through Friday evening.
       let log = loadLog();
@@ -169,16 +227,40 @@ export default {
       lists.forEach((l) => this.$store.dispatch("loadTodoLists", l.listId));
       this.refreshToken++;
     },
+    // Saves the week and returns the stored entry. Besides the three prompts
+    // it keeps a snapshot of the week (stats and shipped per project) so the
+    // history still says what the week looked like later on.
     persist: function () {
       let log = loadLog();
-      log[weekKey()] = {
-        ...this.entry,
+      let key = weekKey();
+      let previous = log[key] || {};
+      let stats = { ...this.stats };
+      let shipped = this.shippedByProject.map((g) => ({ name: g.listName, count: g.tasks.length }));
+      // If the task lists were not loaded yet every figure is 0: keep the
+      // snapshot of an earlier save instead of overwriting it with zeros.
+      let allZero = !stats.shipped && !stats.carriedOver && !stats.overdueNow && !stats.deadlinesNext;
+      if (allZero && previous.stats) {
+        stats = previous.stats;
+        shipped = previous.shipped || [];
+      }
+      let stored = {
+        win: this.entry.win || "",
+        drag: this.entry.drag || "",
+        next: this.entry.next || "",
+        stats: stats,
+        shipped: shipped,
         savedAt: new Date().toISOString(),
       };
+      log[key] = stored;
       saveLog(log);
+      this.refreshHistory();
+      return stored;
     },
     saveAndClose: function () {
-      this.persist();
+      let stored = this.persist();
+      // Plain-text safety copy next to the daily backups (Electron + backup
+      // folder only; silently skipped otherwise).
+      wrapupLogHelper.writeToBackupFolder(this.$store.getters.config, weekKey(), stored, this.language);
       // Remember we closed this week's ritual so autoOpen won't fire again
       // until next Friday.
       this.$store.commit("updateConfig", { val: moment().format("YYYY-MM-DD"), key: "lastFridayRitualDate" });
@@ -226,15 +308,7 @@ export default {
       lines.push("## First thing Monday");
       lines.push(this.entry.next || "_(empty)_");
       lines.push("");
-      let blob = new Blob([lines.join("\n")], { type: "text/markdown" });
-      let url = URL.createObjectURL(blob);
-      let a = document.createElement("a");
-      a.href = url;
-      a.download = `weekly-review-${weekKey()}.md`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      wrapupLogHelper.downloadText(`weekly-review-${weekKey()}.md`, lines.join("\n"));
     },
     // Auto-opening: once a day while the app is open, check if (a) today is
     // Friday, (b) the current time is past the configured ritual hour, and
@@ -270,6 +344,28 @@ export default {
   computed: {
     language: function () {
       return this.$store.getters.config.language;
+    },
+    // History cards: stored entries decorated for display. Only the prompts
+    // that were actually written are shown.
+    historyWeeks: function () {
+      let labels = {
+        win: this.$t("ui.ritualPromptWin"),
+        drag: this.$t("ui.ritualPromptDrag"),
+        next: this.$t("ui.ritualPromptNext"),
+      };
+      return this.history.map((w) => {
+        let e = w.entry || {};
+        let fields = ["win", "drag", "next"]
+          .filter((id) => typeof e[id] === "string" && e[id].trim())
+          .map((id) => ({ id: id, label: labels[id], text: e[id].trim() }));
+        return {
+          key: w.key,
+          label: wrapupLogHelper.weekLabel(w.key, this.language),
+          stats: e.stats || null,
+          shipped: Array.isArray(e.shipped) ? e.shipped : [],
+          fields: fields,
+        };
+      });
     },
     weekLabel: function () {
       let start = moment().startOf("isoWeek");
@@ -620,5 +716,108 @@ export default {
   color: white;
 
   &:hover { filter: brightness(1.08); }
+
+  &:disabled { opacity: 0.45; cursor: default; filter: none; }
+}
+
+.ritual-tabs {
+  display: flex;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.rt-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-size: 0.85rem;
+  opacity: 0.65;
+  cursor: pointer;
+
+  &:hover { opacity: 1; background: rgba(0, 0, 0, 0.05); }
+
+  &.active {
+    opacity: 1;
+    background: color-mix(in srgb, var(--accent-color, #5e6ef2) 14%, transparent);
+    color: var(--accent-color, #5e6ef2);
+    font-weight: 500;
+  }
+}
+
+.dark-theme .rt-tab:hover { background: rgba(94, 110, 242, 0.14); }
+
+.rt-count {
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.dark-theme .rt-count { background: rgba(94, 110, 242, 0.25); }
+
+.ritual-history { padding-top: 4px; }
+
+.rh-week {
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.dark-theme .rh-week { background: rgba(94, 110, 242, 0.08); }
+
+.rh-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.rh-range {
+  font-family: var(--font-voice, "Fraunces", Georgia, serif);
+  font-size: 1.1rem;
+  font-variation-settings: "opsz" 48, "wght" 460;
+}
+
+.rh-key {
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  opacity: 0.55;
+  font-variant-numeric: tabular-nums;
+}
+
+.rh-chips,
+.rh-shipped {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.rh-chip,
+.rh-shipped-item {
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.dark-theme .rh-chip,
+.dark-theme .rh-shipped-item { background: rgba(94, 110, 242, 0.18); }
+
+.rh-field { margin-top: 8px; }
+
+.rh-text {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: var(--font-voice, "Fraunces", Georgia, serif);
+  font-size: 0.98rem;
+  line-height: 1.45;
 }
 </style>
